@@ -1,0 +1,119 @@
+export type CourseCategory = 'obrigatoria' | 'restrita' | 'condicionada' | 'livre';
+
+export type CourseStatus = 'pendente' | 'cursando' | 'concluida';
+
+export type DifficultyLevel = 1 | 2 | 3 | 4 | 5;
+
+export interface CourseCredits {
+  total: number;
+  theory: number;
+  practice: number;
+}
+
+export interface Course {
+  id: string;
+  code: string;
+  name: string;
+  recommendedPeriod: number;
+  credits: CourseCredits;
+  category: CourseCategory;
+  prerequisites: string[];
+  corequisites: string[];
+  minCreditsRequired?: number;
+  status: CourseStatus;
+  difficulty: DifficultyLevel;
+  isElectiveSlot?: boolean;
+}
+
+export type DayOfWeek = 'SEG' | 'TER' | 'QUA' | 'QUI' | 'SEX' | 'SAB';
+
+export type SlotType = 'Teórica' | 'Prática' | 'Lab';
+
+export interface TimeSlot {
+  id: string;
+  day: DayOfWeek;
+  startMinutes: number;
+  endMinutes: number;
+  type?: SlotType;
+}
+
+export interface ClassOffer {
+  id: string;
+  courseCode: string;
+  name: string;
+  professor?: string;
+  notes?: string;
+  slots: TimeSlot[];
+  active: boolean;
+}
+
+export interface BlockedSlot {
+  id: string;
+  day: DayOfWeek;
+  startMinutes: number;
+  endMinutes: number;
+  label: string;
+}
+
+export interface SelectedSemesterCourse {
+  courseCode: string;
+  classOfferId?: string | null;
+}
+
+export interface PlannedSemester {
+  id: string;
+  label: string;
+  termCode: string;
+  periodNumber: number;
+  selectedCourses: SelectedSemesterCourse[];
+  blockedSlots: BlockedSlot[];
+}
+
+export interface Scenario {
+  id: string;
+  name: string;
+  semesters: PlannedSemester[];
+}
+
+export interface AppSettings {
+  currentPeriod: number;
+  currentSemesterLabel: string;
+  maxCreditsWarning: number;
+  theme: 'dark' | 'light';
+  showSaturday: boolean;
+}
+
+export interface AppState {
+  version: number;
+  offersSeedVersion?: number;
+  courses: Course[];
+  classOffers: ClassOffer[];
+  scenarios: Scenario[];
+  activeScenarioId: string;
+  settings: AppSettings;
+}
+
+export interface UserProfileData {
+  schemaVersion: number;
+  updatedAt: string;
+  courseStatuses: Record<string, CourseStatus>;
+  courseDifficulties: Record<string, DifficultyLevel>;
+  courseOverrides: Record<string, Course>;
+  customCourses: Course[];
+  deletedCourseCodes: string[];
+  classOfferOverrides: Record<string, ClassOffer>;
+  customClassOffers: ClassOffer[];
+  deletedOfferIds: string[];
+  scenarios: Scenario[];
+  activeScenarioId: string;
+  settings: AppSettings;
+}
+
+export interface UserProfileBackupFile {
+  format: 'gradepro-user-profile';
+  schemaVersion: number;
+  exportedAt: string;
+  profile: UserProfileData;
+}
+
+export type ActiveTab = 'flowchart' | 'classes' | 'simulator' | 'builder';

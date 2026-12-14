@@ -1,0 +1,276 @@
+import React, { useMemo, useState } from 'react';
+import { Flame, Plus, Search } from 'lucide-react';
+import { useAppState } from '../../context/AppStateContext';
+import type { Course, CourseCategory, CourseStatus } from '../../types';
+import {
+  computeCreditSummary,
+  computeCriticalPath,
+  computeGraduationForecast,
+  evaluateFlowchartCourse,
+  getAncestors,
+  getDescendants,
+  getUnlockCounts,
+} from '../../utils/dependencyGraph';
+import { CourseCard, type HoverHighlightRole } from './CourseCard';
+import { CourseEditorModal } from './CourseEditorModal';
+import { ProgressDashboard } from './ProgressDashboard';
+
+export const FlowchartTab: React.FC = () => {
+  const { state, activeScenario, cycleCourseStatus, jumpToCourseClasses } = useAppState();
+
+  const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<CourseCategory | 'all'>('all');
+  const [statusFilter, setStatusFilter] = useState<CourseStatus | 'all'>('all');
+  const [highlightCritical, setHighlightCritical] = useState(true);
+  const [hoveredCode, setHoveredCode] = useState<string | null>(null);
+  const [editingCourse, setEditingCourse] = useState<Course | null | undefined>(undefined);
+
+  // Map planned term code for pending courses in the active scenario
+  const plannedTermByCode = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const sem of activeScenario.semesters) {
+      for (const sel of sem.selectedCourses) {
+        if (!map.has(sel.courseCode)) {
+          map.set(sel.courseCode, sem.termCode);
+        }
+      }
+    }
+    return map;
+  }, [activeScenario]);
+
+  const plannedCodes = useMemo(() => new Set(plannedTermByCode.keys()), [plannedTermByCode]);
+
+  const unlockCounts = useMemo(() => getUnlockCounts(state.courses), [state.courses]);
+  const criticalPath = useMemo(() => computeCriticalPath(state.courses), [state.courses]);
+  const creditSummary = useMemo(
+    () => computeCreditSummary(state.courses, plannedCodes),
+    [state.courses, plannedCodes]
+  );
+  const forecast = useMemo(
+    () => computeGraduationForecast(state.courses, activeScenario, state.settings),
+    [state.courses, activeScenario, state.settings]
+  );
+
+  const hoverRelations = useMemo(() => {
+    if (!hoveredCode) return null;
+    const anc = getAncestors(hoveredCode, state.courses);
+    const desc = getDescendants(hoveredCode, state.courses);
+    return {
+      ancestors: anc.allAncestors,
+      dependents: desc.allDependents,
+    };
+  }, [hoveredCode, state.courses]);
+
+  const offerCountByCourse = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const o of state.classOffers) {
+      map.set(o.courseCode, (map.get(o.courseCode) ?? 0) + 1);
+    }
+    return map;
+  }, [state.classOffers]);
+
+  const filteredCourseSet = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const set = new Set<string>();
+    for (const c of state.courses) {
+      if (categoryFilter !== 'all' && c.category !== categoryFilter) continue;
+      if (statusFilter !== 'all' && c.status !== statusFilter) continue;
+      if (q && !c.code.toLowerCase().includes(q) && !c.name.toLowerCase().includes(q)) continue;
+      set.add(c.code);
+    }
+    return set;
+  }, [state.courses, search, categoryFilter, statusFilter]);
+
+  const periods = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+  return (
+    <div className="space-y-4">
+      <ProgressDashboard
+        creditSummary={creditSummary}
+        forecast={forecast}
+        scenarioName={activeScenario.name}
+      />
+
+      {/* Filter & Legend Toolbar */}
+      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/70 p-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
+          <div className="relative flex-1 min-w-[200px] max-w-xs">
+            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar código ou disciplina..."
+              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+            />
+          </div>
+
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value as CourseCategory | 'all')}
+            aria-label="Filtrar por categoria"
+            className="px-2.5 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-zinc-800 dark:text-zinc-200"
+          >
+            <option value="all">Todas categorias</option>
+            <option value="obrigatoria">Obrigatórias</option>
+            <option value="restrita">Escolha Restrita</option>
+            <option value="condicionada">Escolha Condicionada</option>
+            <option value="livre">Escolha Livre</option>
+          </select>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as CourseStatus | 'all')}
+            aria-label="Filtrar por status"
+            className="px-2.5 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-zinc-800 dark:text-zinc-200"
+          >
+            <option value="all">Todos os status</option>
+            <option value="concluida">Concluída</option>
+            <option value="cursando">Cursando</option>
+            <option value="pendente">Pendente</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setHighlightCritical((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+              highlightCritical
+                ? 'bg-amber-500/15 border-amber-500/50 text-amber-700 dark:text-amber-300'
+                : 'bg-zinc-50 dark:bg-zinc-950 border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400'
+            }`}
+          >
+            <Flame className="w-3.5 h-3.5" />
+            Caminho Crítico
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Compact Legend */}
+          <div className="hidden xl:flex items-center gap-3 text-[11px] text-zinc-500 dark:text-zinc-400">
+            <span className="flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500/70" />
+              Concluída
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-sm bg-sky-500/70" />
+              Cursando
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-sm bg-indigo-500/70" />
+              Planejada
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-sm border border-amber-400 bg-amber-400/30" />
+              Pré-req (hover)
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-sm border border-cyan-400 bg-cyan-400/30" />
+              Desbloqueia (hover)
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setEditingCourse(null)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white shadow-xs transition-colors cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Nova Disciplina
+          </button>
+        </div>
+      </div>
+
+      {/* 10-Period Horizontal Flowchart */}
+      <div className="overflow-x-auto pb-3">
+        <div className="inline-flex gap-3 min-w-full">
+          {periods.map((period) => {
+            const periodCourses = state.courses.filter(
+              (c) => c.recommendedPeriod === period && filteredCourseSet.has(c.code)
+            );
+            const allInPeriod = state.courses.filter((c) => c.recommendedPeriod === period);
+            const totalCredits = allInPeriod.reduce((s, c) => s + c.credits.total, 0);
+            const doneCount = allInPeriod.filter((c) => c.status === 'concluida').length;
+
+            return (
+              <div
+                key={period}
+                className="w-60 shrink-0 flex flex-col rounded-xl border border-zinc-200 dark:border-zinc-800/90 bg-zinc-100/60 dark:bg-zinc-900/40 p-2.5"
+              >
+                <div className="flex items-center justify-between px-1 pb-2 mb-2 border-b border-zinc-200 dark:border-zinc-800">
+                  <div>
+                    <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                      {period}º Período
+                    </div>
+                    <div className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums">
+                      {doneCount}/{allInPeriod.length} concluídas
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 tabular-nums">
+                    {totalCredits} cr
+                  </span>
+                </div>
+
+                <div className="space-y-2 flex-1">
+                  {periodCourses.length === 0 ? (
+                    <div className="py-6 text-center text-[11px] text-zinc-400">
+                      Sem disciplinas no filtro
+                    </div>
+                  ) : (
+                    periodCourses.map((course) => {
+                      const evaluation = evaluateFlowchartCourse(
+                        course,
+                        state.courses,
+                        plannedTermByCode
+                      );
+
+                      let hoverRole: HoverHighlightRole = 'none';
+                      if (hoveredCode) {
+                        if (hoveredCode === course.code) hoverRole = 'hovered';
+                        else if (hoverRelations?.ancestors.has(course.code))
+                          hoverRole = 'ancestor';
+                        else if (hoverRelations?.dependents.has(course.code))
+                          hoverRole = 'dependent';
+                        else hoverRole = 'dimmed';
+                      }
+
+                      return (
+                        <CourseCard
+                          key={course.code}
+                          course={course}
+                          evaluation={evaluation}
+                          unlockCount={unlockCounts.get(course.code) ?? 0}
+                          isCritical={criticalPath.criticalSet.has(course.code)}
+                          highlightCritical={highlightCritical}
+                          hoverRole={hoverRole}
+                          offerCount={offerCountByCourse.get(course.code) ?? 0}
+                          onMouseEnter={() => setHoveredCode(course.code)}
+                          onMouseLeave={() => setHoveredCode(null)}
+                          onClickCycleStatus={() => cycleCourseStatus(course.code)}
+                          onEdit={(e) => {
+                            e.stopPropagation();
+                            setEditingCourse(course);
+                          }}
+                          onOpenClasses={(e) => {
+                            e.stopPropagation();
+                            jumpToCourseClasses(course.code);
+                          }}
+                        />
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {editingCourse !== undefined && (
+        <CourseEditorModal
+          course={editingCourse}
+          onClose={() => setEditingCourse(undefined)}
+        />
+      )}
+    </div>
+  );
+};

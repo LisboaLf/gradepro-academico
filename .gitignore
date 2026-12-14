@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+
+# Build & portable artifacts
+dist/
+dist-portable/
+GradePro-Portatil.html
+*.tsbuildinfo
+
+# Env & logs
+.env
+.env.*
+*.log
+npm-debug.log*
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
